@@ -1,71 +1,67 @@
-# Game4U —— 路线②：服务器当房主 + WebRTC DataChannel 优先（回退 WebSocket）
+# Game4U 电脑远程版
 
-Game4U（多人联机）的**服务器权威 + WebRTC 路线**：`relay.cjs` 在 Node 进程里既跑权威模拟（Sim），
-又作为 WebRTC 一端（靠 werift 纯 JS 库），与浏览器建立 DataChannel 直连，游戏消息优先走
-DataChannel、未建立时回退 WebSocket。**本路线需要 werift，不是零依赖。**
+一个**在电脑上开房、朋友浏览器直接加入**的多人僵尸射击游戏（PC 房主 + WebRTC 低延迟版）。
 
-相对 server 版（纯 WS、无 P2P）的改动：把去掉的 werift 中继层加回来了，并让 relay 成为
-P2P 的一端，浏览器↔relay 之间多一条低延迟 DataChannel 直连。
+- 房主：Windows/Mac/Linux 电脑跑一个 Node 服务
+- 玩家：任何有浏览器的设备（手机/电脑），**无需安装任何东西**
 
-## 这版的特点
+## 怎么玩
 
-- **WebRTC DataChannel 优先**：浏览器↔relay 优先走 DataChannel（UDP，低延迟），未连通自动回退 WebSocket。
-- **需要 werift**：Node 无原生 WebRTC，靠 werift 纯 JS 库跑 PeerConnection，**必须 `npm install` 装好 werift / three / vite 才能 `node relay.cjs`**。
-- **服务器仍跑权威 Sim**：权威模拟在 Node 进程里，所有浏览器是客户端（与路线③不同，路线③ 权威在浏览器）。
-- **帧率可配**：`TICK_HZ` 控制模拟+广播帧率（默认 60Hz）。
-
-## 目录结构
-
-```
-zombie-lan-rtc-relay/
-├── relay.cjs                  # 主程序（权威模拟 + WebRTC + HTTP 静态 + WebSocket），需 werift
-├── sim-core.js                # 权威模拟内核
-├── dist/                      # 已构建前端，relay.cjs 直接托管
-├── src/                       # 前端源码（WS + WebRTC 客户端）
-├── package.json               # 含 werift / three / vite（运行时与构建期都需要）
-├── test-rtc-integration.cjs   # 集成自测（验证 DataChannel 数据面）
-├── vite.config.js
-└── README.md
-```
-
-## 运行方式
+**房主（电脑）**
+1. 装好 [Node.js](https://nodejs.org)（≥ 14）
+2. 启动服务：
 
 ```bash
-cd zombie-lan-rtc-relay
-npm install          # 必须：安装 werift / three / vite
-npm start            # = node relay.cjs
-# 环境变量：PORT=8123（默认）  TICK_HZ=60
+npm install        # 安装 werift / three / vite
+npm start          # 或 node relay.cjs
 ```
 
-- 本机：`http://127.0.0.1:8123`
-- 同一 WiFi / 网段：`http://<本机局域网IP>:8123`
-- 远程：WebRTC 经 STUN 打洞走 UDP；信令 / WS 回退走 TCP `PORT`。本机可用 Cloudflare Tunnel 等穿透工具让外网访问。
+3. 终端会显示访问地址：
+   - 本机：`http://127.0.0.1:8123`
+   - 同一 WiFi：`http://<本机IP>:8123`
+   - 远程：用 Cloudflare Tunnel 等工具把 8123 端口暴露成公网地址（仓库不内置穿透，自行选择）
+
+**玩家（浏览器）**
+- 打开房主分享的地址 → 进房间列表 → 加入，开玩
+
+## 为什么低延迟
+
+游戏权威模拟跑在 Node 进程（`relay.cjs`），浏览器玩家与服务器之间用 **WebRTC DataChannel（P2P）** 传游戏数据，绕开 WebSocket 的服务器中转：
+
+- DataChannel 打通后：延迟 1-5ms 级
+- 打洞未完成/失败：自动回退 WebSocket，仍可玩
+
+## 技术构成
+
+- 服务器：`relay.cjs`（权威模拟 + WebRTC answerer，依赖 werift）
+- 浏览器端：WebRTC offerer + Three.js 渲染（`src/`）
+- 多房间 / 房主移交 / 断线重连认领席位 / 60Hz 模拟（`sim-core.js`）
 
 ## 环境变量
 
 | 变量 | 默认 | 说明 |
 |------|------|------|
-| `PORT` | `8123` | 监听端口（信令 + WebSocket 回退 + 静态页） |
-| `TICK_HZ` | `60` | 模拟+广播帧率（1~60） |
+| `PORT` | `8123` | 监听端口 |
+| `TICK_HZ` | `60` | 模拟+广播帧率（1-60），机器弱可降到 30 |
 
 ## 自测
 
 ```bash
-node test-rtc-integration.cjs     # 验证 DataChannel 数据面是否正常
+node test-rtc-integration.cjs   # 验证 WebRTC DataChannel 数据面，全 PASS 即正常
 ```
 
-全 PASS 即 WebRTC 链路正常。
+## 目录结构
 
-## 重新构建前端（可选）
-
-```bash
-npm run build        # 产出 dist/，relay.cjs 会自动托管
+```
+game4u-relay/
+├── relay.cjs               # 主程序（权威模拟 + WebRTC + 静态页 + WebSocket）
+├── sim-core.js             # 权威模拟内核
+├── src/                    # 浏览器端源码
+├── public/                 # 静态资源
+├── package.json            # werift / three / vite
+└── test-rtc-integration.cjs
 ```
 
-## 与另两条路线的区别
+## License
 
-- 路线① `zombie-lan-tunnel`：纯 WS 权威，零依赖，无 WebRTC。
-- 路线③ `zombie-lan-rtc-host`：房主浏览器跑权威，relay 只做信令（不跑 Sim、无 werift 运行负担）。
-
----
-*本目录为独立副本，从 server 版借鉴整理，把 werift 中继层加回并让 relay 成为 P2P 一端。*
+仅供学习交流。游戏素材与引擎为个人原创。
