@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Game4U · 多人联机</title>
+</head>
+<body>
+  <!-- 3D 画布 -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 主菜单 -->
+  <div id="menu" class="overlay">
+    <div class="panel">
+      <h1>Game4U</h1>
+      <p class="sub">多人联机 · 浏览器即可</p>
+      <button id="btn-create" class="big-btn primary">创建房间（你将成为房主）</button>
+      <button id="btn-join" class="big-btn">加入房间</button>
+      <p class="tip">提示：把本游戏地址发给好友，点「搜索房间」加入本服务器上的房间。</p>
+      <p class="tip compat-warn" id="u4-warn" hidden>当前使用的是夸克（U4 内核）浏览器，本游戏未能完全兼容，会稳定出现卡顿、掉帧。建议使用 Chrome、Edge 或手机系统自带浏览器等标准 Chromium 内核浏览器，可获得更流畅的体验。</p>
+    </div>
+  </div>
+
+  <!-- 创建房间前：选择游戏类型 -->
+  <div id="mode-select" class="overlay hidden">
+    <div class="panel">
+      <h2>创建房间</h2>
+      <div class="row name-row">
+        <input id="player-name-create" class="name-input" placeholder="你的名字（房主）" maxlength="12" />
+      </div>
+      <h3 class="mode-title-sm">选择游戏类型</h3>
+      <button id="mode-wave" class="mode-btn active">
+        <span class="mode-ico">🧟</span>
+        <span class="mode-title">僵尸浪潮</span>
+        <span class="mode-desc">一波波僵尸来袭，集火清场获胜；全员阵亡失败。</span>
+      </button>
+      <button id="mode-versus" class="mode-btn">
+        <span class="mode-ico">⚔️</span>
+        <span class="mode-title">对战</span>
+        <span class="mode-desc">无僵尸，玩家互射；命条耗光出局，最后一人存活即结束（不另判个人胜者）。</span>
+      </button>
+      <div id="lives-row" class="lives-row hidden">
+        <span class="lives-text">每人命条数</span>
+        <div class="lives-stepper">
+          <button id="lives-less" class="step-btn">−</button>
+          <span id="lives-label" class="lives-num">1</span>
+          <button id="lives-more" class="step-btn">＋</button>
+        </div>
+        <small class="opt-sub">（0 = 无限命）</small>
+      </div>
+      <div id="target-row" class="lives-row hidden">
+        <span class="lives-text">击杀目标</span>
+        <div class="lives-stepper">
+          <button id="target-less" class="step-btn">−</button>
+          <span id="target-label" class="lives-num">100</span>
+          <button id="target-more" class="step-btn">＋</button>
+        </div>
+        <small class="opt-sub">（0 = 无尽生存）</small>
+      </div>
+      <div id="bounce-row" class="opt-row">
+        <span class="opt-text">子弹撞击反弹<small class="opt-sub">（撞墙/障碍弹回，关闭则消失）</small></span>
+        <label class="switch"><input id="bounce-toggle" type="checkbox" /><span class="slider"></span></label>
+      </div>
+      <div id="zmix-row" class="opt-row">
+        <span class="opt-text">僵尸出现方式</span>
+        <div class="seg">
+          <button id="zmix-progress" class="seg-btn active" type="button">逐步</button>
+          <button id="zmix-mix" class="seg-btn" type="button">混出</button>
+        </div>
+      </div>
+      <div id="respawn-row" class="lives-row">
+        <span class="lives-text">复活时间</span>
+        <div class="lives-stepper">
+          <button id="respawn-less" class="step-btn">−</button>
+          <span id="respawn-label" class="lives-num">2.5</span>
+          <button id="respawn-more" class="step-btn">＋</button>
+        </div>
+        <small class="opt-sub">（秒 · 死亡后重生倒计时）</small>
+      </div>
+      <!-- 对战模式：房主高级配置（可折叠；全部有默认值，不改也能开局） -->
+      <details id="adv-config" class="adv-config hidden">
+        <summary>⚙ 高级配置（对战规则 · 可选）</summary>
+        <div class="adv-grid">
+          <label>时间上限<small>分钟 · 0=不限时 · 到点出战绩板</small><input id="cfg-timeLimit" type="number" min="0" max="120" value="10" /></label>
+          <label>天赋点数<small>每人 · 0=禁用天赋</small><input id="cfg-talentPoints" type="number" min="0" max="99" value="10" /></label>
+          <label>基础血量<input id="cfg-baseHP" type="number" min="1" max="9999" value="100" /></label>
+          <label>基础伤害<small>单发</small><input id="cfg-baseDamage" type="number" min="1" max="999" value="34" /></label>
+          <label>基础移速<small>m/s</small><input id="cfg-baseMoveSpeed" type="number" min="1" max="50" step="0.5" value="12" /></label>
+          <label>射速<small>发/秒</small><input id="cfg-fireRate" type="number" min="0.5" max="30" step="0.25" value="6.25" /></label>
+          <label>子弹速度<small>m/s · 0=瞬时光速(hitscan)</small><input id="cfg-bulletSpeed" type="number" min="0" max="200" value="32" /></label>
+          <label>跳跃力度<small>m/s</small><input id="cfg-jumpForce" type="number" min="3" max="30" step="0.5" value="9.5" /></label>
+          <label>玩家体型<small>缩放 0.5~2</small><input id="cfg-playerScale" type="number" min="0.5" max="2" step="0.1" value="1" /></label>
+          <label>房间人数上限<input id="cfg-maxPlayers" type="number" min="2" max="16" value="8" /></label>
+        </div>
+        <small class="opt-sub">留空/不动 = 默认值。命数在上方「每人命条数」设置。</small>
+        <button id="adv-reset" class="big-btn ghost">恢复默认</button>
+      </details>
+      <button id="btn-mode-start" class="big-btn primary">创建房间</button>
+      <button id="btn-mode-back" class="big-btn ghost">返回</button>
+    </div>
+  </div>
+
+  <!-- 加入：房间列表 -->
+  <div id="join" class="overlay hidden">
+    <div class="panel">
+      <h2>加入房间</h2>
+      <div class="row name-row">
+        <input id="player-name-join" class="name-input" placeholder="你的名字" maxlength="12" />
+      </div>
+      <p class="tip">点「搜索房间」即可看到当前服务器上的房间。</p>
+      <div class="row">
+        <button id="btn-search-rooms" class="big-btn primary">搜索房间</button>
+      </div>
+      <h3 class="rooms-title">可加入的房间</h3>
+      <div id="room-list" class="room-list"><div class="empty">点「搜索房间」查看可加入的房间</div></div>
+      <button id="btn-back" class="big-btn ghost">返回</button>
+    </div>
+  </div>
+
+  <!-- 等待 / 游戏内 HUD -->
+  <div id="hud" class="hud hidden">
+    <div id="crosshair"></div>
+    <div id="host-info" class="host-info hidden"></div>
+    <div id="hud-top">
+      <span id="hud-wave"></span>
+      <span id="hud-status">进行中</span>
+    </div>
+    <div id="hud-players"></div>
+    <!-- 击杀播报（中上滚动） -->
+    <div id="killfeed" class="killfeed"></div>
+    <!-- 受击红闪（全屏边缘） -->
+    <div id="hitflash" class="hitflash"></div>
+    <!-- 中央大提示（击杀 +1 / 被击杀） -->
+    <div id="center-notify" class="center-notify"></div>
+    <div id="wave-overlay" class="wave-overlay hidden">
+      <button id="btn-start-wave" class="wave-btn">开启波次</button>
+      <div id="wave-hint" class="wave-hint">可随时开启</div>
+    </div>
+    <!-- 天赋加点（对战：等待房 / 复活窗口可配置；点数与造价由房主配置决定） -->
+    <div id="talent-panel" class="talent-panel hidden">
+      <div class="tp-head"><span id="tp-title">🎖 天赋加点</span> <span id="tp-points">剩余 10 点</span></div>
+      <div class="tp-rows">
+        <div class="tp-row" data-t="atk"><span class="tp-name">⚔ 攻击</span><small class="tp-desc">每级 +3 伤害</small><button class="tp-btn tp-minus">−</button><b class="tp-lv">0</b><button class="tp-btn tp-plus">＋</button><small class="tp-cost"></small></div>
+        <div class="tp-row" data-t="def"><span class="tp-name">🛡 防御</span><small class="tp-desc">每级 −2 受伤</small><button class="tp-btn tp-minus">−</button><b class="tp-lv">0</b><button class="tp-btn tp-plus">＋</button><small class="tp-cost"></small></div>
+        <div class="tp-row" data-t="spd"><span class="tp-name">👟 移速</span><small class="tp-desc">每级 +0.3 m/s</small><button class="tp-btn tp-minus">−</button><b class="tp-lv">0</b><button class="tp-btn tp-plus">＋</button><small class="tp-cost"></small></div>
+        <div class="tp-row" data-t="size"><span class="tp-name">🤏 缩身</span><small class="tp-desc">每级体型 −5%</small><button class="tp-btn tp-minus">−</button><b class="tp-lv">0</b><button class="tp-btn tp-plus">＋</button><small class="tp-cost"></small></div>
+        <div class="tp-row" data-t="lives"><span class="tp-name">❤ 命数</span><small class="tp-desc">每级 +1 条命</small><button class="tp-btn tp-minus">−</button><b class="tp-lv">0</b><button class="tp-btn tp-plus">＋</button><small class="tp-cost"></small></div>
+      </div>
+      <small class="tp-tip">阶梯造价：Lv1~6 依次花 1/1/2/2/3/4 点 · 死亡复活时可重配</small>
+      <button id="tp-close" class="tp-close">✔ 配好了</button>
+    </div>
+    <div id="result" class="result hidden">
+      <h2 id="result-text"></h2>
+      <div id="result-board" class="result-board hidden"></div>
+      <button id="btn-restart" class="big-btn primary">再来一局</button>
+      <button id="btn-result-menu" class="big-btn">回主菜单</button>
+    </div>
+  </div>
+
+  <!-- 触摸设备控制：左摇杆移动 + 右侧半屏滑动转视角 + 独立射击键（FPS 风格） -->
+  <div id="controls" class="controls hidden">
+    <div id="joy-move" class="joystick"><div class="knob"></div><span class="label">移动</span></div>
+  </div>
+  <!-- 右侧半屏：手指滑动转视角（左右 yaw / 上下 pitch） -->
+  <div id="look-zone" class="look-zone hidden"></div>
+  <!-- 射击键（触摸设备） -->
+  <button id="btn-fire" class="fire-btn hidden">射击</button>
+  <!-- 跳跃键（触摸设备；与射击键分离，布局可在设置里拖动） -->
+  <button id="btn-jump" class="jump-btn hidden">跳</button>
+
+  <!-- PC 键鼠操作提示（鼠标/键盘设备） -->
+  <div id="pc-help" class="pc-help hidden">
+    <span><b>WASD</b> 移动</span>
+    <span><b>空格</b> 跳跃</span>
+    <span><b>鼠标</b> 转视角（左右·上下）</span>
+    <span><b>左键</b> 射击</span>
+    <span class="dim">点击画面锁定鼠标 · ESC 解锁 · 改键/灵敏度见⚙设置</span>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+
+  <!-- 设置（按设备类型拆分：PC=鼠标灵敏度+改键；触摸=转视角/摇杆灵敏度+拖动布局） -->
+  <button id="btn-settings" class="settings-btn" title="操作设置">⚙ 设置</button>
+  <div id="settings-panel" class="settings-panel hidden">
+    <h3>操作设置</h3>
+
+    <!-- 电脑（键鼠）专属 -->
+    <div id="set-pc" class="set-section">
+      <div class="set-section-title">电脑 · 键鼠</div>
+      <div class="set-row">
+        <label>鼠标灵敏度 <span id="val-mouse">1.0</span></label>
+        <input id="set-mouse" type="range" min="0.2" max="3" step="0.1" value="1" />
+      </div>
+      <div class="set-row keys">
+        <button class="key-btn" data-act="forward">前 <b id="k-forward">W</b></button>
+        <button class="key-btn" data-act="back">后 <b id="k-back">S</b></button>
+        <button class="key-btn" data-act="left">左 <b id="k-left">A</b></button>
+        <button class="key-btn" data-act="right">右 <b id="k-right">D</b></button>
+        <button class="key-btn" data-act="jump">跳 <b id="k-jump">␣</b></button>
+      </div>
+      <div class="set-row">
+        <button id="set-keys-reset" class="big-btn ghost">重置按键</button>
+      </div>
+    </div>
+
+    <!-- 手机（触摸）专属 -->
+    <div id="set-touch" class="set-section">
+      <div class="set-section-title">手机 · 触摸</div>
+      <div class="set-row">
+        <label>转视角灵敏度 <span id="val-look">1.0</span></label>
+        <input id="set-look" type="range" min="0.2" max="3" step="0.1" value="1" />
+      </div>
+      <div class="set-row">
+        <label>摇杆灵敏度 <span id="val-joy">1.0</span></label>
+        <input id="set-joy" type="range" min="0.5" max="2" step="0.1" value="1" />
+      </div>
+      <div class="set-row">
+        <button id="set-edit" class="big-btn">拖动布置：关</button>
+        <p class="tip" style="margin:0">开启后设置面板自动让开，直接拖动摇杆/射击/跳跃键即可；此时按住按键<b>只挪位置、不开火不起跳</b>。横屏与竖屏各记一套布局。</p>
+      </div>
+      <div class="set-row">
+        <button id="set-reset" class="big-btn ghost">重置布局</button>
+      </div>
+    </div>
+
+    <button id="btn-leave-lobby" class="big-btn ghost">回到大厅</button>
+    <button id="set-close" class="big-btn primary">关闭</button>
+    <p class="tip">不同设备显示不同设置：电脑可改鼠标灵敏度与按键；手机可改转视角/摇杆灵敏度并拖动布置按键。</p>
+  </div>
+
+  <!-- 布置中浮条：编辑模式时替代设置面板出现，避免面板遮住要拖的按钮 -->
+  <div id="layout-hint" class="layout-hint hidden">
+    <span class="lh-text">✋ 布置模式 · 拖动控件摆位（<b id="lh-orient">横屏</b>布局）</span>
+    <button id="lh-done" class="lh-done">✔ 完成</button>
+  </div>
+
+  <!-- 全屏开关（FPS 常见：点按钮或按 F；手机/电脑均可） -->
+  <button id="btn-fullscreen" class="fs-btn" title="全屏 / 退出（F 键）">⛶ 全屏</button>
+</body>
+</html>

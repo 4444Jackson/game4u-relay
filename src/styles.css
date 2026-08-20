@@ -1,0 +1,437 @@
+:root {
+  --bg: #0d1117;
+  --panel: rgba(18, 24, 33, 0.92);
+  --primary: #4caf50;
+  --primary-d: #388e3c;
+  --danger: #e53935;
+  --text: #e6edf3;
+  --muted: #8b98a5;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  user-select: none; -webkit-user-select: none; touch-action: none;
+  /* 关掉浏览器自身的过滚动/下拉刷新/边缘滑动导航层：夸克(U4)的「防误触/缩放拦截器」会借这条
+     通道整条吞掉触控，overscroll-behavior:none 让内核不要把页面触摸当成浏览器手势去拦截。 */
+  overscroll-behavior: none;
+}
+#game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+.hidden { display: none !important; }
+
+/* 遮罩面板 */
+/* 横屏（尤其手机 ~390px 高）时面板可能比视口还高 → 必须可滚动，否则底部按钮点不到。
+   flex 居中 + overflow 会把超出部分从顶部裁掉，用 `safe center` 兜底（不支持的浏览器忽略该行）。 */
+.overlay {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  align-items: safe center;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: radial-gradient(circle at 50% 30%, #161b22 0%, #0d1117 70%); z-index: 20;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+           max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.panel {
+  width: 100%; max-width: 420px; margin: auto; background: var(--panel); border: 1px solid #232c38;
+  border-radius: 18px; padding: 28px 22px; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.5);
+}
+.panel h1 { margin: 0 0 6px; font-size: 34px; letter-spacing: 1px; }
+.panel h2 { margin: 0 0 14px; font-size: 22px; }
+.sub { color: var(--muted); font-size: 13px; margin: 0 0 22px; }
+.tip { color: var(--muted); font-size: 12px; margin-top: 18px; line-height: 1.6; }
+/* 夸克/U4 兼容警告条：默认 hidden，仅 IS_U4 浏览器由 main.js 揭示；复用 .tip 基础样式再上警示色 */
+.compat-warn { color: #f0a23b; background: rgba(240,162,59,.08); border: 1px solid rgba(240,162,59,.35); border-radius: 8px; padding: 8px 10px; }
+
+.big-btn {
+  display: block; width: 100%; margin: 10px 0; padding: 15px; font-size: 16px; font-weight: 600;
+  color: var(--text); background: #1f2733; border: 1px solid #2c3744; border-radius: 12px; cursor: pointer;
+  transition: transform .05s ease, background .15s ease;
+}
+.big-btn:active { transform: scale(.98); }
+.big-btn.primary { background: var(--primary); border-color: var(--primary-d); color: #fff; }
+.big-btn.ghost { background: transparent; color: var(--muted); }
+
+/* 创建房间：游戏类型选择 */
+.mode-btn {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 10px 0; padding: 16px 18px;
+  text-align: left; background: #161d27; border: 2px solid #2a3543; border-radius: 14px;
+  color: var(--text); cursor: pointer; transition: border-color .15s ease, background .15s ease, transform .05s ease;
+}
+.mode-btn:active { transform: scale(.99); }
+.mode-btn.active { border-color: var(--primary); background: #18241c; }
+.mode-ico { font-size: 26px; line-height: 1; }
+.mode-title { font-size: 17px; font-weight: 700; margin-top: 4px; }
+.mode-desc { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.lives-row { display: flex; align-items: center; justify-content: space-between; margin: 14px 2px 4px; }
+.lives-text { font-size: 14px; color: var(--text); }
+.lives-stepper { display: flex; align-items: center; gap: 14px; }
+.step-btn {
+  width: 38px; height: 38px; font-size: 22px; line-height: 1; border-radius: 10px;
+  background: #1f2733; border: 1px solid #2c3744; color: var(--text); cursor: pointer;
+}
+.step-btn:active { transform: scale(.94); }
+.lives-num { min-width: 28px; text-align: center; font-size: 20px; font-weight: 700; }
+
+/* 模式选择：子弹反弹开关 + 僵尸出现方式分段选择 */
+.opt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 2px 2px; padding: 10px 12px; background: #161d27; border: 1px solid #2a3543; border-radius: 12px; }
+.opt-text { font-size: 14px; color: var(--text); text-align: left; }
+.opt-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.switch { position: relative; display: inline-block; width: 46px; height: 26px; flex: 0 0 auto; }
+.switch input { display: none; }
+.switch .slider { position: absolute; inset: 0; background: #2c3744; border-radius: 999px; cursor: pointer; transition: background .15s ease; }
+.switch .slider::before { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; background: #fff; border-radius: 50%; transition: transform .15s ease; }
+.switch input:checked + .slider { background: var(--primary); }
+.switch input:checked + .slider::before { transform: translateX(20px); }
+.seg { display: inline-flex; background: #0f141b; border: 1px solid #2c3744; border-radius: 10px; overflow: hidden; flex: 0 0 auto; }
+.seg-btn { padding: 8px 16px; font-size: 13px; font-weight: 600; color: var(--muted); background: transparent; border: none; cursor: pointer; }
+.seg-btn.active { background: var(--primary); color: #fff; }
+
+/* 房间列表 */
+.room-list { max-height: 320px; overflow-y: auto; margin: 8px 0 16px; }
+.room-item {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 16px; margin: 8px 0; background: #161d27; border: 1px solid #2a3543;
+  border-radius: 12px; cursor: pointer; text-align: left;
+}
+.room-item:active { background: #1d2733; }
+.room-item .r-name { font-size: 16px; font-weight: 600; }
+.room-item .r-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.room-item .r-join { color: var(--primary); font-weight: 700; font-size: 14px; }
+.empty { color: var(--muted); font-size: 14px; padding: 24px 0; }
+
+/* HUD */
+.hud { position: fixed; inset: 0; z-index: 50; pointer-events: none; }
+#hud-top {
+  position: absolute; top: max(14px, env(safe-area-inset-top)); left: 0; right: 0;
+  display: flex; justify-content: center; align-items: center; gap: 14px; font-size: 15px; font-weight: 700;
+  text-shadow: 0 1px 3px #000;
+}
+#hud-players {
+  position: absolute; top: max(50px, calc(env(safe-area-inset-top) + 40px)); left: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+/* 第一人称准星 */
+#crosshair {
+  position: absolute; top: 50%; left: 50%; width: 26px; height: 26px;
+  transform: translate(-50%, -50%); pointer-events: none; z-index: 12;
+}
+#crosshair::before, #crosshair::after {
+  content: ""; position: absolute; background: rgba(255,255,255,.85);
+  box-shadow: 0 0 3px rgba(0,0,0,.9);
+}
+#crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+#crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+.ph { display: flex; align-items: center; gap: 6px; font-size: 13px; text-shadow: 0 1px 2px #000; }
+.ph .dot { width: 10px; height: 10px; border-radius: 50%; }
+.bar { width: 84px; height: 8px; background: #333; border-radius: 4px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--primary); }
+.lives-badge { font-size: 11px; color: var(--muted); background: #1c2530; border-radius: 6px; padding: 1px 6px; margin-left: 2px; }
+
+.result {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  justify-content: safe center; z-index: 50;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 18px 12px;
+  background: rgba(5,8,12,.72); pointer-events: auto; gap: 18px;
+}
+.result h2 { font-size: 30px; margin: 0; }
+
+/* 虚拟摇杆 */
+/* 定位约定：JS 用 left/top 百分比布点，xPct/yPct = 控件中心距屏幕左/上边的百分比，
+   所以这里锚点必须是 translate(-50%, -50%)（历史版本写的是 +50%，与"距顶部"的数值语义冲突）。 */
+.controls { position: fixed; inset: 0; z-index: 15; pointer-events: none; }
+.joystick {
+  position: absolute; left: 14%; top: 72%; width: 120px; height: 120px;
+  border-radius: 50%; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.18);
+  pointer-events: auto; touch-action: none; transform: translate(-50%, -50%);
+}
+.joystick .knob {
+  position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px;
+  border-radius: 50%; background: rgba(255,255,255,.55); border: 2px solid rgba(255,255,255,.8);
+}
+.joystick .label {
+  position: absolute; bottom: -22px; left: 0; right: 0; text-align: center;
+  font-size: 11px; color: var(--muted);
+}
+
+/* 右侧半屏：手指滑动转视角（FPS 风格）。位于控件层之下、波次/全屏按钮之下，不抢它们的点击 */
+.look-zone {
+  position: fixed; top: 0; right: 0; width: 50%; height: 100%;
+  z-index: 13; pointer-events: auto; touch-action: none;
+  background: transparent;
+}
+/* 射击键（触摸设备；圆形，置于 look-zone 之上以免滑动误触；位置由 JS 按百分比布点） */
+.fire-btn {
+  position: fixed; left: 88%; top: 64%;
+  width: 84px; height: 84px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(229, 57, 53, .82); border: 2px solid rgba(255, 255, 255, .7);
+  color: #fff; font-size: 16px; font-weight: 700; letter-spacing: 1px;
+  z-index: 16; pointer-events: auto; touch-action: none; user-select: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .5); transform: translate(-50%, -50%);
+}
+.fire-btn:active { transform: translate(-50%, -50%) scale(.92); background: rgba(229, 57, 53, 1); }
+
+/* PC 键鼠操作提示（鼠标/键盘设备显示，触摸设备隐藏） */
+.pc-help {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 16px; align-items: center; z-index: 14; pointer-events: none;
+  background: rgba(18,24,33,.72); border: 1px solid #2c3744; border-radius: 10px;
+  padding: 8px 16px; font-size: 12px; color: var(--muted); text-shadow: 0 1px 2px #000;
+}
+.pc-help b { color: var(--text); }
+.pc-help .dim { opacity: .7; }
+
+/* 主机游戏地址提示（建房后显示） */
+.host-info {
+  position: absolute; bottom: calc(56px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  background: rgba(18,24,33,.92); border: 1px solid #2c3744; border-radius: 10px;
+  padding: 8px 14px; font-size: 12px; color: var(--text); text-align: center; max-width: 92vw;
+  z-index: 14; pointer-events: none;
+}
+.host-info b { color: var(--primary); }
+/* 打开操作设置、或游戏结算界面出现时，隐藏"游戏地址"提示，避免它压住设置面板 / 结算按钮 */
+.settings-open .host-info,
+#hud:has(#result:not(.hidden)) .host-info { display: none !important; }
+
+/* 通用横向排列行：名字输入框行 / 按钮行等 */
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.row input {
+  flex: 1; min-width: 0; padding: 12px; font-size: 15px; border-radius: 10px;
+  border: 1px solid #2c3744; background: #0f141b; color: var(--text); outline: none;
+}
+.row input:focus { border-color: var(--primary); }
+
+/* 等待波次：右上角贴边的小按钮 */
+.wave-overlay {
+  position: absolute; top: 54px; right: 12px; display: flex; flex-direction: column;
+  align-items: flex-end; gap: 4px; pointer-events: none; z-index: 16;
+}
+.wave-btn {
+  pointer-events: auto; padding: 7px 14px; font-size: 13px; font-weight: 600;
+  color: #fff; background: var(--primary); border: 1px solid var(--primary-d);
+  border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+}
+.wave-btn:active { transform: scale(.97); }
+.wave-overlay .wave-hint { color: var(--muted); font-size: 11px; text-shadow: 0 1px 2px #000; }
+
+/* 全屏开关：固定右上角、始终可见（菜单/游戏中均可点）；z-index 高于遮罩层 */
+.fs-btn {
+  position: fixed; top: 12px; right: 12px; z-index: 30;
+  pointer-events: auto; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  color: var(--text); background: rgba(18,24,33,.72); border: 1px solid #2c3744;
+  border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+}
+.fs-btn:active { transform: scale(.97); }
+
+/* 跳跃键（触摸设备；位置由 JS 按百分比布点，与射击键分离） */
+.jump-btn {
+  position: fixed; left: 88%; top: 86%;
+  width: 76px; height: 76px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(76, 175, 80, .82); border: 2px solid rgba(255, 255, 255, .7);
+  color: #fff; font-size: 18px; font-weight: 700;
+  z-index: 16; pointer-events: auto; touch-action: none; user-select: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .5); transform: translate(-50%, -50%);
+}
+.jump-btn:active { transform: translate(-50%, -50%) scale(.92); background: rgba(76, 175, 80, 1); }
+
+/* 设置按钮（左上角，始终可见；菜单/游戏中均可点开） */
+.settings-btn {
+  position: fixed; top: 12px; left: 12px; z-index: 30;
+  pointer-events: auto; padding: 6px 12px; font-size: 12px; font-weight: 600;
+  color: var(--text); background: rgba(18, 24, 33, .72); border: 1px solid #2c3744;
+  border-radius: 999px; cursor: pointer; box-shadow: 0 2px 8px rgba(0, 0, 0, .4);
+}
+.settings-btn:active { transform: scale(.97); }
+
+/* 设置面板 */
+.settings-panel {
+  position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(92vw, 360px); max-height: 84vh; overflow-y: auto;
+  background: var(--panel); border: 1px solid #2c3744; border-radius: 16px;
+  padding: 20px; z-index: 60; display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
+}
+.settings-panel h3 { margin: 0 0 6px; font-size: 18px; text-align: center; }
+.settings-panel label { font-size: 13px; color: var(--muted); display: flex; justify-content: space-between; }
+.settings-panel label span { color: var(--text); font-weight: 700; }
+.settings-panel input[type=range] { width: 100%; accent-color: var(--primary); }
+.settings-panel .tip { color: var(--muted); font-size: 11px; margin: 4px 0 0; line-height: 1.5; }
+
+/* 设置分区：PC / 触摸 二选一显示 */
+.set-section { display: flex; flex-direction: column; gap: 10px; padding: 12px; background: rgba(255,255,255,.04); border: 1px solid #2a3543; border-radius: 12px; }
+.set-section-title { font-size: 12px; font-weight: 700; color: var(--primary); letter-spacing: 1px; }
+.set-row { display: flex; flex-direction: column; gap: 6px; }
+.set-row.keys { gap: 8px; }
+.key-btn {
+  flex: 1 1 auto; min-width: 0; padding: 10px 6px; font-size: 13px; font-weight: 600; color: var(--text);
+  background: #1f2733; border: 1px solid #2c3744; border-radius: 10px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s ease;
+}
+.key-btn b { color: var(--primary); font-size: 14px; min-width: 18px; display: inline-block; text-align: center; }
+.key-btn:active { transform: scale(.97); }
+.key-btn.listening { background: var(--primary); border-color: var(--primary-d); color: #fff; animation: kpulse 1s ease-in-out infinite; }
+.key-btn.listening b { color: #fff; }
+@keyframes kpulse { 0%,100% { opacity: 1; } 50% { opacity: .6; } }
+
+/* 布局编辑态：高亮可拖动的控件 */
+.editing { outline: 2px dashed var(--primary); outline-offset: 2px; }
+/* 拖动中：提升到独立合成层，transform 位移走 GPU 合成（零 reflow），手感对标原生 */
+.dragging { will-change: transform; }
+
+/* 布置模式浮条：编辑时设置面板会自动收起（否则挡住要拖的按钮），改由这条提示 + 「完成」退出 */
+.layout-hint {
+  position: fixed; top: max(10px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 12px; z-index: 45; pointer-events: auto;
+  max-width: min(92vw, 460px);
+  background: rgba(18,24,33,.94); border: 1px solid var(--primary); border-radius: 999px;
+  padding: 7px 8px 7px 16px; box-shadow: 0 4px 18px rgba(0,0,0,.55);
+}
+.layout-hint .lh-text { font-size: 12px; color: var(--text); white-space: nowrap; }
+.layout-hint .lh-text b { color: var(--primary); }
+.lh-done {
+  flex: 0 0 auto; padding: 6px 14px; font-size: 13px; font-weight: 700; color: #fff;
+  background: var(--primary); border: 1px solid var(--primary-d); border-radius: 999px; cursor: pointer;
+}
+.lh-done:active { transform: scale(.96); }
+
+/* 名字输入框（建房页 / 加入页 通用） */
+.name-row { margin: 0 0 8px; }
+.name-input {
+  width: 100%; padding: 13px 14px; font-size: 15px; border-radius: 10px;
+  border: 1px solid #2c3744; background: #0f141b; color: var(--text); outline: none; text-align: center;
+}
+.name-input:focus { border-color: var(--primary); }
+
+/* 建房 / 加入 小标题 */
+.mode-title-sm { margin: 4px 0 12px; font-size: 15px; color: var(--muted); font-weight: 600; }
+.rooms-title { margin: 18px 0 8px; font-size: 15px; color: var(--muted); font-weight: 600; text-align: left; }
+
+/* 房间列表 */
+.room-list { display: flex; flex-direction: column; gap: 10px; max-height: 42vh; overflow-y: auto; margin-bottom: 6px; }
+.room-list .empty { color: var(--muted); font-size: 13px; padding: 20px 0; text-align: center; }
+.room-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; background: #141b24; border: 1px solid #2a3543; border-radius: 12px; text-align: left;
+}
+.room-card .rc-main { min-width: 0; flex: 1; }
+.room-card .rc-name { font-size: 15px; font-weight: 700; color: var(--text); display: flex; align-items: center; gap: 8px; }
+.room-card .rc-sub { font-size: 12px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-card .rc-opt { font-size: 12px; color: var(--primary); margin-top: 3px; font-weight: 600; }
+.room-card .mode-badge {
+  font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+  background: rgba(76,175,80,.18); color: var(--primary); border: 1px solid rgba(76,175,80,.4);
+}
+.room-card .mode-badge.versus { background: rgba(229,57,53,.18); color: #ff6b6b; border-color: rgba(229,57,53,.4); }
+.room-card .join-btn {
+  flex: 0 0 auto; padding: 9px 16px; font-size: 14px; font-weight: 700; color: #fff;
+  background: var(--primary); border: 1px solid var(--primary-d); border-radius: 10px; cursor: pointer;
+}
+.room-card .join-btn:active { transform: scale(.96); }
+.room-card .join-btn:disabled { opacity: .5; cursor: default; }
+
+/* ===== 对战完善（v0.2 需求）：高级配置 / 天赋面板 / 战斗反馈 HUD ===== */
+.kills-badge { font-size: 11px; color: #ffb74d; background: #2a2015; border-radius: 6px; padding: 1px 6px; margin: 0 4px; white-space: nowrap; }
+
+/* 房主高级配置（折叠） */
+.adv-config { margin: 10px 0; border: 1px solid #26303c; border-radius: 10px; background: #10161d; padding: 6px 10px; text-align: left; }
+.adv-config summary { cursor: pointer; font-size: 14px; color: var(--muted); padding: 6px 2px; user-select: none; }
+.adv-config[open] summary { color: #e3f2fd; }
+.adv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.adv-grid label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+.adv-grid label small { font-size: 10px; color: #5b6b7c; }
+.adv-grid input { width: 100%; box-sizing: border-box; background: #182028; border: 1px solid #2b3947; border-radius: 8px; color: #eee; padding: 6px 8px; font-size: 14px; }
+
+/* 击杀播报（中上滚动） */
+.killfeed { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; z-index: 30; }
+.kf-line { font-size: 13px; color: #eee; background: rgba(10, 14, 19, 0.72); border: 1px solid #26303c; border-radius: 8px; padding: 3px 10px; animation: kfIn 0.18s ease-out; }
+.kf-line b { color: #ffb74d; }
+@keyframes kfIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* 受击红闪（全屏边缘渐晕） */
+.hitflash { position: absolute; inset: 0; pointer-events: none; z-index: 25; opacity: 0; transition: opacity 0.22s ease-out; background: radial-gradient(ellipse at center, transparent 55%, rgba(229, 57, 53, 0.55) 100%); }
+.hitflash.on { opacity: 1; transition: none; }
+
+/* 中央大提示（击杀 +1 / 被击杀） */
+.center-notify { position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) scale(0.9); pointer-events: none; z-index: 30; font-size: 26px; font-weight: 700; opacity: 0; transition: opacity 0.25s, transform 0.25s; text-shadow: 0 2px 8px rgba(0,0,0,0.7); }
+.center-notify.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.center-notify.kill { color: #ffd54f; }
+.center-notify.death { color: #ef9a9a; }
+
+/* 计分板血条数字（左上玩家列表内） */
+.hp-num { font-size: 11px; font-weight: 700; min-width: 24px; text-align: right; color: #cfd8dc; text-shadow: 0 1px 2px #000; font-variant-numeric: tabular-nums; }
+
+/* 天赋加点面板（等待房 / 复活窗口 · 独立居中卡片，不再塞右上角挂件） */
+.talent-panel {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  background: rgba(13, 18, 24, 0.96); border: 1px solid #2b3947; border-radius: 14px;
+  padding: 14px 18px; width: min(92vw, 400px); pointer-events: auto; z-index: 40;
+  /* 横屏矮视口下 5 行天赋 + 说明会顶出屏幕，把「✔ 配好了」裁掉 → 必须能滚 */
+  max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px);
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.tp-head { font-size: 15px; font-weight: 700; color: #e3f2fd; display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.tp-head span { font-size: 13px; color: #ffd54f; font-weight: 600; }
+.tp-rows { display: flex; flex-direction: column; gap: 6px; }
+.tp-row { display: grid; grid-template-columns: 64px 1fr 30px 22px 30px 42px; align-items: center; gap: 4px; }
+.tp-name { font-size: 13px; color: #eee; white-space: nowrap; }
+.tp-desc { font-size: 10px; color: #5b6b7c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-lv { text-align: center; font-size: 15px; color: #ffd54f; }
+.tp-btn { width: 30px; height: 30px; border-radius: 8px; border: 1px solid #2b3947; background: #182028; color: #eee; font-size: 16px; line-height: 1; cursor: pointer; touch-action: manipulation; }
+.tp-btn:disabled { opacity: 0.3; }
+.tp-cost { font-size: 10px; color: #5b6b7c; text-align: right; }
+.tp-tip { display: block; margin-top: 8px; font-size: 10px; color: #5b6b7c; text-align: center; }
+.tp-close { display: block; width: 100%; margin-top: 10px; padding: 9px 0; font-size: 15px; font-weight: 700; color: #0d1218; background: #4caf50; border: none; border-radius: 9px; cursor: pointer; }
+.tp-close:hover { background: #5fc463; }
+
+/* ===== 对战结算战绩板（对战结束 / 限时到点时展示：杀数 + 剩余命数，不显示个人胜者） ===== */
+.result-board { margin: 10px auto 14px; width: min(88vw, 340px); background: rgba(13,18,24,0.92); border: 1px solid #26303c; border-radius: 12px; padding: 8px 12px; display: flex; flex-direction: column; gap: 4px; }
+.rb-row { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #eee; padding: 4px 2px; border-radius: 8px; }
+.rb-row.me { background: rgba(255, 213, 79, 0.10); }
+.rb-rank { width: 18px; text-align: center; font-weight: 700; color: #5b6b7c; }
+.rb-row:first-child .rb-rank { color: #ffd54f; }
+.rb-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rb-stat { font-size: 13px; color: #ffb74d; white-space: nowrap; min-width: 44px; text-align: right; }
+.rb-stat:last-child { color: #ef9a9a; }
+
+/* ===== 矮视口紧凑排版（手机横屏 ~390px 高：不压缩就必须滚，压缩后大多能一屏放下） ===== */
+@media (max-height: 460px) {
+  .panel { padding: 14px 16px; border-radius: 14px; }
+  .panel h1 { font-size: 24px; margin-bottom: 2px; }
+  .panel h2 { font-size: 18px; margin-bottom: 8px; }
+  .sub { font-size: 11px; margin-bottom: 12px; }
+  .tip { margin-top: 10px; font-size: 11px; }
+  .big-btn { padding: 10px; font-size: 14px; margin: 7px 0; border-radius: 10px; }
+  .mode-btn { padding: 10px 14px; margin: 7px 0; }
+  .mode-ico { font-size: 20px; }
+  .mode-title { font-size: 15px; margin-top: 2px; }
+  .mode-desc { font-size: 11px; }
+  .lives-row { margin: 8px 2px 2px; }
+  .step-btn { width: 32px; height: 32px; font-size: 19px; }
+  .opt-row { margin: 8px 2px 2px; padding: 7px 10px; }
+  .name-input { padding: 10px 12px; font-size: 14px; }
+  .rooms-title { margin: 12px 0 6px; }
+  .room-list { max-height: 34vh; }
+  .room-card { padding: 9px 12px; }
+
+  .settings-panel { padding: 14px; gap: 8px; max-height: 94vh; }
+  .settings-panel h3 { font-size: 16px; }
+  .set-section { padding: 10px; gap: 8px; }
+
+  .talent-panel { padding: 10px 12px; }
+  .tp-head { margin-bottom: 5px; font-size: 14px; }
+  .tp-rows { gap: 4px; }
+  .tp-row { grid-template-columns: 58px 1fr 28px 20px 28px 36px; }
+  .tp-name { font-size: 12px; }
+  .tp-btn { width: 28px; height: 28px; font-size: 15px; }
+  .tp-tip { margin-top: 5px; }
+  .tp-close { margin-top: 7px; padding: 8px 0; font-size: 14px; }
+
+  .result { gap: 10px; padding: 12px; }
+  .result h2 { font-size: 22px; }
+  .result-board { margin: 6px auto 8px; padding: 6px 10px; }
+  .rb-row { font-size: 13px; padding: 2px 2px; }
+}

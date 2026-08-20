@@ -1,0 +1,15 @@
+# ============ Game4U 电脑远程版（Node relay + werift）============
+# 上传 GitHub 排除项 —— 本地保留不影响（可重建项仅上传时忽略）
+
+# 依赖（本地已带 werift 运行依赖开箱即用；上传时排除，README 已注明 npm install 可重建）
+node_modules/
+
+# 前端构建产物（vite build 可重建）
+dist/
+
+# 日志与系统杂物
+*.log
+*.tar.gz
+.DS_Store
+Thumbs.db
+desktop.ini

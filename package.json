@@ -1,0 +1,23 @@
+{
+  "name": "game4u",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Game4U · 多人联机（Three.js + Node 权威服务器 · WebRTC DataChannel 优先，需 werift）",
+  "scripts": {
+    "build": "vite build",
+    "start": "node relay.cjs",
+    "smoke": "node test-rtc-integration.cjs"
+  },
+  "//note": "运行时 relay.cjs 需 werift（Node 无原生 WebRTC，靠 werift 纯 JS 库跑 PeerConnection）—— 必须先 npm install 才能 node relay.cjs；three/vite 仅用于重新构建前端 dist。",
+  "dependencies": {
+    "three": "^0.160.1",
+    "werift": "0.24.4"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}
